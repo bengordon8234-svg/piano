@@ -81,9 +81,16 @@ Real CalculateRequiredAngle(
     Real lower = minAngle;
     Real upper = maxAngle;
 
-    while (upper - lower > static_cast<Real>(0))
+    while (true)
     {
         Real mid = (lower + upper) * static_cast<Real>(0.5);
+
+        // Stop if floating-point precision can no longer shrink the interval.
+        if (mid == lower || mid == upper)
+        {
+            break;
+        }
+
         Real distance = GetDistance(mid);
         Real distanceFromBoundary = std::abs(distance - capsule.radius);
 
@@ -101,12 +108,6 @@ Real CalculateRequiredAngle(
         else
         {
             upper = mid;
-        }
-
-        // Stop if floating-point precision can no longer shrink the interval.
-        if (mid == lower || mid == upper)
-        {
-            break;
         }
     }
 
