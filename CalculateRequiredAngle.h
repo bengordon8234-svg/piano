@@ -14,11 +14,13 @@ Real CalculateRequiredAngle(
     const gte::Vector3<Real>& rotationAxis,
     Real minAngle,
     Real maxAngle,
-    Real intersectionTolerance,
+    Real angleTolerance,
+    Real distanceTolerance,
     bool positiveDirection)
 {
     // Normalize the rotation axis.
     Real axisLength = std::sqrt(gte::Dot(rotationAxis, rotationAxis));
+
     if (axisLength <= static_cast<Real>(0))
     {
         return static_cast<Real>(0);
@@ -31,13 +33,17 @@ Real CalculateRequiredAngle(
         ? static_cast<Real>(1)
         : static_cast<Real>(-1);
 
+    // Expand the capsule radius by the distance tolerance.
+    Real effectiveRadius = capsule.radius + distanceTolerance;
+    Real effectiveRadiusSquared = effectiveRadius * effectiveRadius;
+
     // Distance query between the capsule spine and the aligned box.
     gte::DCPQuery<Real,
         gte::Segment3<Real>,
         gte::AlignedBox3<Real>> distanceQuery;
 
-    // Return the distance between the rotated capsule spine and the box.
-    auto GetDistance = [&](Real angle) -> Real
+    // Test whether the rotated capsule intersects the box.
+    auto Intersects = [&](Real angle) -> bool
     {
         // Rotate a point around the pivot using Rodrigues' rotation formula.
         auto RotatePoint = [&](const gte::Vector3<Real>& point)
@@ -59,20 +65,20 @@ Real CalculateRequiredAngle(
         rotatedSegment.P0 = RotatePoint(capsule.segment.P0);
         rotatedSegment.P1 = RotatePoint(capsule.segment.P1);
 
-        // The capsule intersects the box when this distance is <= its radius.
+        // Compare squared distance against the tolerance-adjusted radius.
         auto result = distanceQuery(rotatedSegment, box);
-        return std::sqrt(result.sqrDistance);
+
+        return result.sqrDistance <= effectiveRadiusSquared;
     };
 
-    // If the capsule is already clear at the minimum angle, no further
-    // rotation is required.
-    if (GetDistance(minAngle) > capsule.radius)
+    // If the capsule is already clear at the minimum angle, return it.
+    if (!Intersects(minAngle))
     {
         return minAngle;
     }
 
-    // If the capsule still intersects at the maximum angle, clamp to maxAngle.
-    if (GetDistance(maxAngle) <= capsule.radius)
+    // If the maximum angle does not separate the capsule, clamp to maxAngle.
+    if (Intersects(maxAngle))
     {
         return maxAngle;
     }
@@ -81,27 +87,11 @@ Real CalculateRequiredAngle(
     Real lower = minAngle;
     Real upper = maxAngle;
 
-    while (true)
+    while (upper - lower > angleTolerance)
     {
         Real mid = (lower + upper) * static_cast<Real>(0.5);
 
-        // Stop if floating-point precision can no longer shrink the interval.
-        if (mid == lower || mid == upper)
-        {
-            break;
-        }
-
-        Real distance = GetDistance(mid);
-        Real distanceFromBoundary = std::abs(distance - capsule.radius);
-
-        // Stop once the capsule is within the requested spatial tolerance
-        // of the intersection boundary.
-        if (distanceFromBoundary <= intersectionTolerance)
-        {
-            return mid;
-        }
-
-        if (distance <= capsule.radius)
+        if (Intersects(mid))
         {
             lower = mid;
         }
