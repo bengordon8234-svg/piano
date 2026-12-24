@@ -16,6 +16,56 @@ static MObject aOutputMatrix;
 
 Define those static members in the node's `.cpp` file as well.
 
+## Node cache structures
+
+The node stores cached solver inputs and per-capsule results as members. Capsule cache entries are keyed by Maya array logical index, so sparse indices are supported without shifting entries.
+
+Add these includes:
+
+```cpp
+#include <maya/MPoint.h>
+#include <maya/MVector.h>
+
+#include <unordered_map>
+```
+
+Add the following structures to the `PianoSolver` class:
+
+```cpp
+struct CapsuleCache
+{
+    MMatrix matrix;
+    double angle = 0.0;
+    bool valid = false;
+};
+
+struct SolverCache
+{
+    // Shared inputs that can invalidate every capsule's cached angle.
+    MPoint pivotPoint;
+    short pivotAxis = 0;
+    MVector customAxis;
+    bool positiveRotation = true;
+    MMatrix boxMatrix;
+    double minAngle = 0.0;
+    double maxAngle = 0.0;
+
+    bool valid = false;
+
+    // Keyed by the capsuleMatrices logical array index.
+    std::unordered_map<unsigned int, CapsuleCache> capsules;
+};
+
+SolverCache m_cache;
+```
+
+The shared cache stores the pivot point rather than the entire pivot matrix because only its translation contributes to the solver's pivot position. The pivot matrix's orientation is not used.
+
+When a shared input changes, all capsule angle entries must be recomputed. When only one capsule matrix changes, only that capsule's entry needs to be recomputed. A capsule entry is marked invalid until its first successful calculation.
+
+These structures define storage only. Cache invalidation, stale logical-index removal, and evaluation-context/thread-safety handling belong in the `compute()` implementation.
+
+
 ## Attribute initialization
 
 ```cpp
